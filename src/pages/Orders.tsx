@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { FilePlus2, Plus, Trash2, XCircle } from 'lucide-react'
+import { Edit3, FilePlus2, Plus, Trash2, XCircle } from 'lucide-react'
 import { DEFAULT_GST_RATES } from '@/constants/businessDefaults'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
@@ -62,11 +62,13 @@ export function Orders() {
   const products = useAppStore((s) => s.products)
   const settings = useAppStore((s) => s.settings)
   const createOrder = useAppStore((s) => s.createOrder)
+  const updateOrder = useAppStore((s) => s.updateOrder)
   const updateOrderStatus = useAppStore((s) => s.updateOrderStatus)
   const pushToast = useAppStore((s) => s.pushToast)
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL')
   const [modalOpen, setModalOpen] = useState(Boolean(preselectedCustomerId))
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null)
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
 
   const [customerId, setCustomerId] = useState(preselectedCustomerId)
@@ -124,6 +126,29 @@ export function Orders() {
     )
   }
 
+  const openEditOrderModal = (order: Order) => {
+    setEditingOrderId(order.id)
+    setCustomerId(order.customerId)
+    setOrderDate(order.orderDate)
+    setExpectedDeliveryDate(order.expectedDeliveryDate)
+    setInitialStatus(order.status === 'DRAFT' ? 'DRAFT' : 'CONFIRMED')
+    setNotes(order.notes)
+    setLines(
+      order.items.map((item) => ({
+        id: item.id,
+        productId: item.productId || '',
+        productName: item.productName,
+        description: item.description,
+        hsnCode: item.hsnCode,
+        unit: item.unit,
+        orderedQty: String(item.orderedQty),
+        rateRupees: String(fromPaise(item.ratePaise)),
+        gstRate: String(item.gstRate),
+      })),
+    )
+    setModalOpen(true)
+  }
+
   const handleSaveOrder = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!customerId) {
@@ -136,7 +161,7 @@ export function Orders() {
       return
     }
     try {
-      await createOrder({
+      const payload = {
         customerId,
         orderDate,
         expectedDeliveryDate,
@@ -153,7 +178,13 @@ export function Orders() {
           gstRate: Number(l.gstRate) || 0,
         })),
         notes,
-      })
+      }
+      if (editingOrderId) {
+        await updateOrder(editingOrderId, payload)
+      } else {
+        await createOrder(payload)
+      }
+      setEditingOrderId(null)
       setModalOpen(false)
       setNotes('')
       setLines([
@@ -208,6 +239,7 @@ export function Orders() {
         actions={
           <Button
             onClick={() => {
+              setEditingOrderId(null)
               if (!customerId && activeCustomers[0]) setCustomerId(activeCustomers[0].id)
               setModalOpen(true)
             }}
@@ -294,6 +326,16 @@ export function Orders() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
+                    {order.status !== 'CANCELLED' && order.status !== 'INVOICED' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openEditOrderModal(order)}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                    )}
                     {order.status === 'DRAFT' && (
                       <Button
                         size="sm"
@@ -387,6 +429,16 @@ export function Orders() {
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          {order.status !== 'CANCELLED' && order.status !== 'INVOICED' && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openEditOrderModal(order)}
+                              title="Edit Order"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                           {order.status === 'DRAFT' && (
                             <Button
                               size="sm"
@@ -508,7 +560,7 @@ export function Orders() {
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle>Create Customer Order</DialogTitle>
+            <DialogTitle>{editingOrderId ? 'Edit Customer Order' : 'Create Customer Order'}</DialogTitle>
             <DialogDescription>
               Record customer order quantities before partial or full GST invoicing.
             </DialogDescription>

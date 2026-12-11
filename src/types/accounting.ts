@@ -69,6 +69,9 @@ export interface BusinessSettings extends SellerSnapshot {
   statementHeader: string
   statementFooter: string
   defaultStatementFormat: 'DETAILED' | 'SUMMARY'
+  dashboardDatePreset?: 'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'THIS_FY' | 'PREV_FY' | 'CUSTOM'
+  customFromDate?: string
+  customToDate?: string
   isDemoMode: boolean
   updatedAt: string
 }

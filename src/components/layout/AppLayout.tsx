@@ -14,6 +14,7 @@ import {
   Menu,
   Package,
   ReceiptIndianRupee,
+  RefreshCw,
   Settings,
   Users,
   X,
@@ -54,7 +55,9 @@ export function AppLayout() {
   const location = useLocation()
   const settings = useAppStore((s) => s.settings)
   const storageMode = useAppStore((s) => s.storageMode)
+  const syncing = useAppStore((s) => s.syncing)
   const dbError = useAppStore((s) => s.dbError)
+  const refreshFromDatabase = useAppStore((s) => s.refreshFromDatabase)
   const toasts = useAppStore((s) => s.toasts)
   const dismissToast = useAppStore((s) => s.dismissToast)
   const isCreateInvoicePage = location.pathname === '/invoices/new'
@@ -185,6 +188,20 @@ export function AppLayout() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {storageMode === 'mongodb' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={syncing}
+                onClick={() => void refreshFromDatabase(false)}
+                title="Sync latest data from MongoDB Atlas"
+                className="px-2 text-xs text-slate-600"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', syncing && 'animate-spin')} />
+                <span className="hidden md:inline">Sync</span>
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"

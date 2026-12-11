@@ -51,6 +51,7 @@ export const SERVER_DEFAULT_SETTINGS = {
   statementHeader: 'CUSTOMER LEDGER STATEMENT',
   statementFooter: 'This is a computer-generated statement from DEVBHOOMI TRADERS.',
   defaultStatementFormat: 'DETAILED',
+  dashboardDatePreset: 'THIS_FY',
   isDemoMode: false,
   updatedAt: new Date().toISOString(),
 }

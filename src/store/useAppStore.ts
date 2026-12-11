@@ -173,6 +173,8 @@ export interface RefundFormInput {
 interface AppState {
   initialized: boolean
   loading: boolean
+  syncing: boolean
+  lastSyncedAt: string | null
   storageMode: 'mongodb' | 'indexeddb'
   dbError: string | null
   settings: BusinessSettings
@@ -189,10 +191,14 @@ interface AppState {
   dismissToast: (id: string) => void
 
   initialize: () => Promise<void>
+  refreshFromDatabase: (silent?: boolean) => Promise<void>
   clearAllData: () => Promise<void>
   syncLocalBrowserDataToMongo: () => Promise<void>
 
-  updateSettings: (patch: Partial<BusinessSettings>) => Promise<BusinessSettings>
+  updateSettings: (
+    patch: Partial<BusinessSettings>,
+    options?: { silent?: boolean },
+  ) => Promise<BusinessSettings>
 
   addCustomer: (input: CustomerFormInput) => Promise<Customer>
   updateCustomer: (id: string, input: Partial<CustomerFormInput> & { isActive?: boolean }) => Promise<Customer>
@@ -242,6 +248,8 @@ function deriveOrderStatus(order: Order): OrderStatus {
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   loading: true,
+  syncing: false,
+  lastSyncedAt: null,
   storageMode: isTestEnv ? 'indexeddb' : 'mongodb',
   dbError: null,
   settings: DEFAULT_BUSINESS_SETTINGS,
@@ -274,6 +282,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({
           initialized: true,
           loading: false,
+          lastSyncedAt: new Date().toISOString(),
           storageMode: 'mongodb',
           dbError: null,
           settings: data.settings,
@@ -336,6 +345,36 @@ export const useAppStore = create<AppState>((set, get) => ({
       console.error('Failed to initialize store:', err)
       set({ initialized: true, loading: false, dbError: msg })
       get().pushToast('error', `Database error: ${msg}`)
+    }
+  },
+
+  async refreshFromDatabase(silent = true) {
+    if (isTestEnv || get().syncing) return
+    set({ syncing: true })
+    try {
+      const data = await bootstrapFromMongo()
+      set({
+        syncing: false,
+        lastSyncedAt: new Date().toISOString(),
+        dbError: null,
+        settings: data.settings,
+        customers: data.customers,
+        products: data.products,
+        orders: data.orders,
+        invoices: data.invoices,
+        payments: data.payments,
+        creditNotes: data.creditNotes,
+        refunds: data.refunds,
+      })
+      if (!silent) {
+        get().pushToast('success', 'Synced latest changes from MongoDB Atlas.')
+      }
+    } catch (err) {
+      set({ syncing: false })
+      if (!silent) {
+        const msg = err instanceof Error ? err.message : 'Sync failed.'
+        get().pushToast('error', `Sync failed: ${msg}`)
+      }
     }
   },
 
@@ -448,16 +487,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().pushToast('success', `Synced ${totalFound} local record(s) into MongoDB Atlas.`)
   },
 
-  async updateSettings(patch) {
+  async updateSettings(patch, options) {
+    const baseSettings = !isTestEnv ? (await repos.settings.get()) ?? get().settings : get().settings
     const next: BusinessSettings = {
-      ...get().settings,
+      ...baseSettings,
       ...patch,
-      businessName: patch.businessName?.trim() || get().settings.businessName,
+      businessName: patch.businessName?.trim() || baseSettings.businessName,
       updatedAt: new Date().toISOString(),
     }
     await repos.settings.save(next)
-    set({ settings: next })
-    get().pushToast('success', 'Business settings saved. Historical issued invoices remain preserved.')
+    set({ settings: next, lastSyncedAt: new Date().toISOString() })
+    if (!options?.silent) {
+      get().pushToast('success', 'Business settings saved. Historical issued invoices remain preserved.')
+    }
     return next
   },
 
@@ -625,7 +667,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const customer = get().customers.find((c) => c.id === input.customerId)
     if (!customer) throw new Error('Select a valid customer for this order.')
 
-    const settings = get().settings
+    const settings = !isTestEnv ? ((await repos.settings.get()) ?? get().settings) : get().settings
     const seq = settings.nextOrderSequence
     const orderNumber = formatDocNumber('ORD', settings.financialYear, seq)
     const now = new Date().toISOString()
@@ -742,8 +784,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!customer) throw new Error('Please select a customer.')
     if (input.items.length === 0) throw new Error('Add at least one product line item.')
 
-    const settings = state.settings
-    const existingInvoice = input.id ? state.invoices.find((i) => i.id === input.id) : undefined
+    const settings = !isTestEnv ? ((await repos.settings.get()) ?? state.settings) : state.settings
+    const latestInvoices = !isTestEnv ? await repos.invoices.getAll() : state.invoices
+    const existingInvoice = input.id ? latestInvoices.find((i) => i.id === input.id) : undefined
 
     if (existingInvoice && existingInvoice.baseStatus !== 'DRAFT') {
       throw new Error('Issued or cancelled invoices cannot be edited directly.')
@@ -802,13 +845,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       input.invoiceNumber?.trim() ||
       formatInvoiceNumber(settings.invoicePrefix, settings.financialYear, sequenceNumber)
 
-    const duplicateNumber = state.invoices.find(
+    const duplicateNumber = latestInvoices.find(
       (i) => i.id !== existingInvoice?.id && i.invoiceNumber === invoiceNumber,
     )
     if (duplicateNumber) {
       sequenceNumber = Math.max(
         settings.nextInvoiceSequence,
-        ...state.invoices
+        ...latestInvoices
           .filter((i) => i.financialYear === settings.financialYear)
           .map((i) => i.sequenceNumber + 1),
       )
@@ -1133,7 +1176,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       throw new Error(validation.error || 'Invalid payment allocation.')
     }
 
-    const settings = state.settings
+    const settings = !isTestEnv ? ((await repos.settings.get()) ?? state.settings) : state.settings
     const seq = settings.nextReceiptSequence
     const receiptNumber = formatDocNumber('RCPT', settings.financialYear, seq)
     const now = new Date().toISOString()
@@ -1295,7 +1338,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       input.autoRoundOff ?? false,
     )
 
-    const settings = state.settings
+    const settings = !isTestEnv ? ((await repos.settings.get()) ?? state.settings) : state.settings
     const seq = settings.nextCreditNoteSequence
     const creditNoteNumber = formatDocNumber('CN', settings.financialYear, seq)
     const now = new Date().toISOString()
@@ -1463,7 +1506,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
 
-    const settings = state.settings
+    const settings = !isTestEnv ? ((await repos.settings.get()) ?? state.settings) : state.settings
     const seq = settings.nextRefundSequence
     const refundNumber = formatDocNumber('REF', settings.financialYear, seq)
     const now = new Date().toISOString()

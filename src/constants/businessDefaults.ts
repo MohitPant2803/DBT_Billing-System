@@ -88,6 +88,7 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
   statementFooter:
     'This is a computer-generated statement from DEVBHOOMI TRADERS.',
   defaultStatementFormat: 'DETAILED',
+  dashboardDatePreset: 'THIS_FY',
   isDemoMode: false,
   updatedAt: '2026-12-11T00:00:00.000Z',
 }

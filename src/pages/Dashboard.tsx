@@ -44,7 +44,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { calculateDashboardMetrics } from '@/services/accounting/salesAndReportsCalculator'
-import { LocalStorageAdapter } from '@/services/storage/LocalStorageAdapter'
 import { useAppStore } from '@/store/useAppStore'
 import { PAYMENT_MODES } from '@/types/accounting'
 import { formatDateDDMMYYYY, formatINR, fromPaise } from '@/utils/formatters'
@@ -59,11 +58,11 @@ export function Dashboard() {
   const payments = useAppStore((s) => s.payments)
   const creditNotes = useAppStore((s) => s.creditNotes)
   const refunds = useAppStore((s) => s.refunds)
+  const updateSettings = useAppStore((s) => s.updateSettings)
 
-  const initialPrefs = useMemo(() => LocalStorageAdapter.getPreferences(), [])
-  const [preset, setPreset] = useState<DatePreset>(initialPrefs.dashboardDatePreset)
-  const [customFrom, setCustomFrom] = useState(initialPrefs.customFromDate ?? '')
-  const [customTo, setCustomTo] = useState(initialPrefs.customToDate ?? '')
+  const preset: DatePreset = settings.dashboardDatePreset ?? 'THIS_FY'
+  const customFrom = settings.customFromDate ?? ''
+  const customTo = settings.customToDate ?? ''
   const [customerModalOpen, setCustomerModalOpen] = useState(false)
 
   const range = useMemo(
@@ -72,18 +71,18 @@ export function Dashboard() {
   )
 
   const handlePresetChange = (nextPreset: DatePreset) => {
-    setPreset(nextPreset)
-    LocalStorageAdapter.savePreferences({ dashboardDatePreset: nextPreset })
+    void updateSettings({ dashboardDatePreset: nextPreset }, { silent: true })
   }
 
   const handleCustomRangeChange = (fromDate: string, toDate: string) => {
-    setCustomFrom(fromDate)
-    setCustomTo(toDate)
-    LocalStorageAdapter.savePreferences({
-      dashboardDatePreset: 'CUSTOM',
-      customFromDate: fromDate,
-      customToDate: toDate,
-    })
+    void updateSettings(
+      {
+        dashboardDatePreset: 'CUSTOM',
+        customFromDate: fromDate,
+        customToDate: toDate,
+      },
+      { silent: true },
+    )
   }
 
   const metrics = useMemo(

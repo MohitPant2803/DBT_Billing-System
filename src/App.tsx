@@ -19,10 +19,31 @@ import { useAppStore } from '@/store/useAppStore'
 export default function App() {
   const initialized = useAppStore((s) => s.initialized)
   const initialize = useAppStore((s) => s.initialize)
+  const refreshFromDatabase = useAppStore((s) => s.refreshFromDatabase)
 
   useEffect(() => {
     void initialize()
   }, [initialize])
+
+  useEffect(() => {
+    if (!initialized || import.meta.env.MODE === 'test') return
+
+    const handleSync = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshFromDatabase(true)
+      }
+    }
+
+    window.addEventListener('focus', handleSync)
+    document.addEventListener('visibilitychange', handleSync)
+    const interval = window.setInterval(handleSync, 15000)
+
+    return () => {
+      window.removeEventListener('focus', handleSync)
+      document.removeEventListener('visibilitychange', handleSync)
+      window.clearInterval(interval)
+    }
+  }, [initialized, refreshFromDatabase])
 
   if (!initialized) {
     return (
