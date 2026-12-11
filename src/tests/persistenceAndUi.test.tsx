@@ -36,7 +36,7 @@ describe('Clean Startup, IndexedDB Persistence, Snapshots & Partial Orders', () 
     expect(useAppStore.getState().customers).toHaveLength(0)
     expect(useAppStore.getState().invoices).toHaveLength(0)
     expect(useAppStore.getState().settings.isDemoMode).toBe(false)
-    expect(useAppStore.getState().settings.nextInvoiceSequence).toBe(1)
+    expect(useAppStore.getState().settings.nextInvoiceSequence).toBe(17)
 
     const customer = await useAppStore.getState().addCustomer({
       name: 'ABR ENTERPRISES',
@@ -128,7 +128,7 @@ describe('Clean Startup, IndexedDB Persistence, Snapshots & Partial Orders', () 
       notes: '',
     })
 
-    expect(firstInv.invoiceNumber).toBe('DBT/26/27-001')
+    expect(firstInv.invoiceNumber).toBe('DBT/26/27-017')
     expect(useAppStore.getState().orders[0].status).toBe('PARTIALLY_INVOICED')
     expect(useAppStore.getState().orders[0].items[0].invoicedQty).toBe(400)
 
@@ -192,7 +192,7 @@ describe('Clean Startup, IndexedDB Persistence, Snapshots & Partial Orders', () 
 
     const reloadedInv = useAppStore
       .getState()
-      .invoices.find((i) => i.invoiceNumber === 'DBT/26/27-001')!
+      .invoices.find((i) => i.invoiceNumber === 'DBT/26/27-017')!
     expect(reloadedInv.sellerSnapshot.phone).toBe('9466073323')
     expect(reloadedInv.sellerSnapshot.bankBranch).toBe('Jhajjar mode Bahadurgarh')
     expect(useAppStore.getState().settings.phone).toBe('9999999999')
@@ -202,7 +202,7 @@ describe('Clean Startup, IndexedDB Persistence, Snapshots & Partial Orders', () 
     await useAppStore.getState().cancelInvoice(reloadedInv.id, 'Test cancel')
     expect(useAppStore.getState().orders[0].items[0].invoicedQty).toBe(0)
     expect(useAppStore.getState().orders[0].status).toBe('CONFIRMED')
-    expect(useAppStore.getState().settings.nextInvoiceSequence).toBe(2)
+    expect(useAppStore.getState().settings.nextInvoiceSequence).toBe(18)
   })
 
   it('renders clean DEVBHOOMI TRADERS dashboard with Getting Started guide and zero demo badges', async () => {

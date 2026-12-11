@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Save, ShieldCheck, Trash2 } from 'lucide-react'
+import { CloudUpload, Save, ShieldCheck, Trash2 } from 'lucide-react'
 import { DEFAULT_GST_RATES, INDIAN_STATES } from '@/constants/businessDefaults'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -22,8 +22,10 @@ import { fromPaise, toPaise } from '@/utils/formatters'
 
 export function Settings() {
   const settings = useAppStore((s) => s.settings)
+  const storageMode = useAppStore((s) => s.storageMode)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const clearAllData = useAppStore((s) => s.clearAllData)
+  const syncLocalBrowserDataToMongo = useAppStore((s) => s.syncLocalBrowserDataToMongo)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
 
   const [formState, setFormState] = useState({
@@ -143,15 +145,28 @@ export function Settings() {
         title="Business Settings"
         subtitle="Configure business profile, bank details, invoice numbering, and statement preferences."
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setConfirmClearOpen(true)}
-          >
-            <Trash2 className="h-3.5 w-3.5 text-rose-600" />
-            Reset All Records
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {storageMode === 'mongodb' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void syncLocalBrowserDataToMongo()}
+              >
+                <CloudUpload className="h-3.5 w-3.5 text-indigo-600" />
+                Sync Browser Data to MongoDB
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmClearOpen(true)}
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+              Reset All Records
+            </Button>
+          </div>
         }
       />
 

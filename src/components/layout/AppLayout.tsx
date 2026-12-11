@@ -53,6 +53,8 @@ export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const settings = useAppStore((s) => s.settings)
+  const storageMode = useAppStore((s) => s.storageMode)
+  const dbError = useAppStore((s) => s.dbError)
   const toasts = useAppStore((s) => s.toasts)
   const dismissToast = useAppStore((s) => s.dismissToast)
   const isCreateInvoicePage = location.pathname === '/invoices/new'
@@ -99,9 +101,15 @@ export function AppLayout() {
 
         <div className="border-t border-slate-800 p-3">
           <div className="rounded-md bg-slate-800/80 p-2.5 text-[11px] text-slate-300">
-            <p className="font-semibold text-white">Offline Local Storage</p>
+            <p className="font-semibold text-white">
+              {storageMode === 'mongodb' ? 'MongoDB Atlas Sync' : 'Local Storage'}
+            </p>
             <p className="mt-0.5 text-slate-400">
-              IndexedDB active. FY {settings.financialYear}
+              {dbError
+                ? 'Connection error — check MONGODB_URI'
+                : storageMode === 'mongodb'
+                  ? `Connected · FY ${settings.financialYear}`
+                  : `IndexedDB active · FY ${settings.financialYear}`}
             </p>
           </div>
         </div>
@@ -197,6 +205,18 @@ export function AppLayout() {
 
         {/* Page Body */}
         <main className={cn('flex-1 p-3 sm:p-6 max-w-[1440px] w-full mx-auto', !isCreateInvoicePage && 'pb-20 lg:pb-6')}>
+          {dbError && (
+            <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+              <div>
+                <p className="font-bold">MongoDB Connection Error</p>
+                <p className="mt-0.5">
+                  {dbError}. Ensure the backend API is running and <code>MONGODB_URI</code> is set
+                  in your environment variables.
+                </p>
+              </div>
+            </div>
+          )}
           <Outlet />
         </main>
 

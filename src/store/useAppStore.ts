@@ -16,6 +16,11 @@ import {
   applyAvailableAdvanceToInvoice,
 } from '@/services/accounting/paymentAllocator'
 import { createLocalRepositories } from '@/services/storage/IndexedDBAdapter'
+import {
+  bootstrapFromMongo,
+  createMongoRepositories,
+  resetAllMongo,
+} from '@/services/storage/MongoApiAdapter'
 import type {
   BalanceType,
   BusinessSettings,
@@ -168,6 +173,8 @@ export interface RefundFormInput {
 interface AppState {
   initialized: boolean
   loading: boolean
+  storageMode: 'mongodb' | 'indexeddb'
+  dbError: string | null
   settings: BusinessSettings
   customers: Customer[]
   products: Product[]
@@ -183,6 +190,7 @@ interface AppState {
 
   initialize: () => Promise<void>
   clearAllData: () => Promise<void>
+  syncLocalBrowserDataToMongo: () => Promise<void>
 
   updateSettings: (patch: Partial<BusinessSettings>) => Promise<BusinessSettings>
 
@@ -213,7 +221,8 @@ interface AppState {
   cancelRefund: (id: string) => Promise<void>
 }
 
-const repos = createLocalRepositories()
+const isTestEnv = import.meta.env.MODE === 'test'
+const repos = isTestEnv ? createLocalRepositories() : createMongoRepositories()
 
 function deriveOrderStatus(order: Order): OrderStatus {
   if (order.status === 'CANCELLED') return 'CANCELLED'
@@ -233,6 +242,8 @@ function deriveOrderStatus(order: Order): OrderStatus {
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   loading: true,
+  storageMode: isTestEnv ? 'indexeddb' : 'mongodb',
+  dbError: null,
   settings: DEFAULT_BUSINESS_SETTINGS,
   customers: [],
   products: [],
@@ -256,8 +267,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async initialize() {
-    set({ loading: true })
+    set({ loading: true, dbError: null })
     try {
+      if (!isTestEnv) {
+        const data = await bootstrapFromMongo()
+        set({
+          initialized: true,
+          loading: false,
+          storageMode: 'mongodb',
+          dbError: null,
+          settings: data.settings,
+          customers: data.customers,
+          products: data.products,
+          orders: data.orders,
+          invoices: data.invoices,
+          payments: data.payments,
+          creditNotes: data.creditNotes,
+          refunds: data.refunds,
+        })
+        return
+      }
+
       const existingSettings = await repos.settings.get()
       if (!existingSettings) {
         await repos.settings.save(DEFAULT_BUSINESS_SETTINGS)
@@ -302,18 +332,39 @@ export const useAppStore = create<AppState>((set, get) => ({
         refunds,
       })
     } catch (err) {
-      console.error('Failed to initialize IndexedDB store:', err)
-      set({ initialized: true, loading: false })
-      get().pushToast('error', 'Failed to load local database.')
+      const msg = err instanceof Error ? err.message : 'Failed to connect to database.'
+      console.error('Failed to initialize store:', err)
+      set({ initialized: true, loading: false, dbError: msg })
+      get().pushToast('error', `Database error: ${msg}`)
     }
   },
 
   async clearAllData() {
+    if (!isTestEnv) {
+      const res = await resetAllMongo()
+      set({
+        settings: res.settings,
+        customers: [],
+        products: [],
+        orders: [],
+        invoices: [],
+        payments: [],
+        creditNotes: [],
+        refunds: [],
+      })
+      get().pushToast(
+        'success',
+        `All MongoDB records cleared. Invoice numbering starts from ${res.settings.nextInvoiceSequence}.`,
+      )
+      return
+    }
+
     const currentSettings = get().settings
+    const startSeq = Math.max(17, currentSettings.startingInvoiceNumber || 17)
     const cleanSettings: BusinessSettings = {
       ...currentSettings,
-      startingInvoiceNumber: 1,
-      nextInvoiceSequence: 1,
+      startingInvoiceNumber: startSeq,
+      nextInvoiceSequence: startSeq,
       nextOrderSequence: 1,
       nextReceiptSequence: 1,
       nextCreditNoteSequence: 1,
@@ -341,7 +392,60 @@ export const useAppStore = create<AppState>((set, get) => ({
       creditNotes: [],
       refunds: [],
     })
-    get().pushToast('success', 'All local business records cleared. Sequences reset to 1.')
+    get().pushToast(
+      'success',
+      `All records cleared. Invoice numbering starts from ${startSeq}.`,
+    )
+  },
+
+  async syncLocalBrowserDataToMongo() {
+    if (isTestEnv) return
+    const local = createLocalRepositories()
+    const [customers, products, orders, invoices, payments, creditNotes, refunds] =
+      await Promise.all([
+        local.customers.getAll(),
+        local.products.getAll(),
+        local.orders.getAll(),
+        local.invoices.getAll(),
+        local.payments.getAll(),
+        local.creditNotes.getAll(),
+        local.refunds.getAll(),
+      ])
+
+    const realCustomers = customers.filter((c) => !c.isDemo)
+    const realProducts = products.filter((p) => !p.isDemo)
+    const realOrders = orders.filter((o) => !o.isDemo)
+    const realInvoices = invoices.filter((i) => !i.isDemo)
+    const realPayments = payments.filter((p) => !p.isDemo)
+    const realCreditNotes = creditNotes.filter((c) => !c.isDemo)
+    const realRefunds = refunds.filter((r) => !r.isDemo)
+
+    const totalFound =
+      realCustomers.length +
+      realProducts.length +
+      realOrders.length +
+      realInvoices.length +
+      realPayments.length +
+      realCreditNotes.length +
+      realRefunds.length
+
+    if (totalFound === 0) {
+      get().pushToast('info', 'No unsynced browser records found in local storage.')
+      return
+    }
+
+    await Promise.all([
+      repos.customers.bulkSave(realCustomers),
+      repos.products.bulkSave(realProducts),
+      repos.orders.bulkSave(realOrders),
+      repos.invoices.bulkSave(realInvoices),
+      repos.payments.bulkSave(realPayments),
+      repos.creditNotes.bulkSave(realCreditNotes),
+      repos.refunds.bulkSave(realRefunds),
+    ])
+
+    await get().initialize()
+    get().pushToast('success', `Synced ${totalFound} local record(s) into MongoDB Atlas.`)
   },
 
   async updateSettings(patch) {
